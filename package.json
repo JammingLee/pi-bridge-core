@@ -5,6 +5,14 @@
   "description": "Shared session lease and handoff primitives for Pi chat bridges",
   "type": "module",
   "license": "GPL-3.0-only",
+  "main": "./dist/src/index.js",
+  "types": "./dist/src/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/src/index.d.ts",
+      "import": "./dist/src/index.js"
+    }
+  },
   "files": ["dist", "README.md", "LICENSE"],
   "scripts": {
     "build": "tsc -p tsconfig.json",
