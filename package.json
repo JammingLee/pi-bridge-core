@@ -1,0 +1,20 @@
+{
+  "name": "pi-bridge-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shared session lease and handoff primitives for Pi chat bridges",
+  "type": "module",
+  "license": "GPL-3.0-only",
+  "files": ["dist", "README.md", "LICENSE"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test dist/tests/*.test.js",
+    "check": "npm run typecheck && npm test"
+  },
+  "engines": { "node": ">=22.19.0" },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "typescript": "5.9.3"
+  }
+}
