@@ -31,6 +31,8 @@ export function readSessionLease(sessionPath: string): SessionLease | undefined 
   }
 }
 
+const LEASE_HEARTBEAT_TIMEOUT_MS = 60_000;
+
 export function isLeaseOwnerAlive(lease: SessionLease): boolean {
   if (!Number.isInteger(lease.pid) || lease.pid <= 0) return false;
   try {
@@ -39,6 +41,11 @@ export function isLeaseOwnerAlive(lease: SessionLease): boolean {
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "EPERM";
   }
+}
+
+export function isLeaseExpired(lease: SessionLease): boolean {
+  if (!Number.isInteger(lease.updatedAt) || lease.updatedAt <= 0) return true;
+  return Date.now() - lease.updatedAt > LEASE_HEARTBEAT_TIMEOUT_MS;
 }
 
 // All mutations share this guard; stale cleanup uses unique markers so it
@@ -95,10 +102,20 @@ function writeLease(sessionPath: string, owner: string, pid: number): void {
   } finally { try { unlinkSync(temp); } catch {} }
 }
 
+export function heartbeatSessionLease(sessionPath: string, owner: string, pid = process.pid): void {
+  withLeaseGuard(sessionPath, () => {
+    const current = readSessionLease(sessionPath);
+    if (!current || current.owner !== owner || current.pid !== pid) return;
+    writeLease(sessionPath, owner, pid);
+  });
+}
+
 export function acquireSessionLease(sessionPath: string, owner: string, pid = process.pid): boolean {
   return withLeaseGuard(sessionPath, () => {
     const current = readSessionLease(sessionPath);
-    if (current && isLeaseOwnerAlive(current)) return current.owner === owner && current.pid === pid;
+    if (current && isLeaseOwnerAlive(current) && !isLeaseExpired(current)) {
+      return current.owner === owner && current.pid === pid;
+    }
     if (!current && existsSync(leasePath(sessionPath))) throw new Error("Invalid session lease file");
     writeLease(sessionPath, owner, pid);
     return true;
