@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { getAgentDir } from "./lease.js";
+import { acquireSessionLease } from "./lease.js";
 
 interface QqState {
   sessions?: Record<string, string>;
@@ -15,6 +16,8 @@ export interface HandoffResult {
   requested: boolean;
   released: boolean;
 }
+
+export interface HandoffLease { owner: string; pid: number }
 
 function qqDirectory(): string {
   return join(getAgentDir(), "qq");
@@ -55,7 +58,7 @@ function atomicWrite(path: string, value: unknown): void {
   renameSync(temp, path);
 }
 
-export async function requestSessionHandoff(sessionPath: string, timeoutMs = 35_000): Promise<HandoffResult> {
+export async function requestSessionHandoff(sessionPath: string, timeoutMs = 35_000, lease?: HandoffLease): Promise<HandoffResult> {
   if (!isQqSessionPath(sessionPath)) return { requested: false, released: false };
   if (!isQqDaemonRunning()) return { requested: false, released: false };
   const directory = handoffDirectory();
@@ -63,7 +66,7 @@ export async function requestSessionHandoff(sessionPath: string, timeoutMs = 35_
   const id = randomUUID();
   const requestPath = join(directory, `${id}.request.json`);
   const resultPath = join(directory, `${id}.result.json`);
-  atomicWrite(requestPath, { sessionPath: resolve(sessionPath), requestedAt: Date.now() });
+  atomicWrite(requestPath, { sessionPath: resolve(sessionPath), requestedAt: Date.now(), ...(lease ? { lease } : {}) });
   const deadline = Date.now() + timeoutMs;
   try {
     while (Date.now() < deadline) {
@@ -96,9 +99,12 @@ export function startHandoffWatcher(handler: (sessionPath: string) => Promise<vo
           const requestPath = join(directory, name);
           const resultPath = join(directory, `${id}.result.json`);
           try {
-            const request = readJson<{ sessionPath?: string }>(requestPath);
+            const request = readJson<{ sessionPath?: string; lease?: HandoffLease }>(requestPath);
             if (!request?.sessionPath) throw new Error("Invalid handoff request");
             await handler(resolve(request.sessionPath));
+            if (request.lease && !acquireSessionLease(resolve(request.sessionPath), request.lease.owner, request.lease.pid)) {
+              throw new Error("Could not acquire the requested session lease after handoff");
+            }
             atomicWrite(resultPath, { ok: true });
           } catch (error) {
             atomicWrite(resultPath, { ok: false, error: error instanceof Error ? error.message : String(error) });
